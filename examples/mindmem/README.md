@@ -16,12 +16,12 @@ other category only. Keep that in mind when comparing values with Clearvale.
 
 ## Running on the HPC
 
-Everything the analysis writes goes under `/pl/active/banich/studies/mindmem/analysis/rsa`. Run from the
+Everything the analysis writes goes under `/pl/active/banich/studies/mindmem/analysis/rsa_kim2020`. Run from the
 repo root, with betaestimation cloned next to the repo.
 
 ```bash
 STUDY=/pl/active/banich/studies/mindmem
-RSA=$STUDY/analysis/rsa
+RSA=$STUDY/analysis/rsa_kim2020
 CONFIG=examples/mindmem/configs/config-mindmem-kim2020-denoised.json
 ```
 

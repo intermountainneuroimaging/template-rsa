@@ -1,13 +1,13 @@
 {
   "config_version": "1.0",
   "created_by": "AKH",
-  "notes": "MindMem version of examples/clearvale/configs/config-cv-kim2020-denoised.json: item-level template RSA after Kim et al. (2020), ventral visual ROI, motion confounds in the GLMs, first 10 volumes and FD > 0.9 mm volumes censored. Same analysis settings as Clearvale; what differs: (1) paths (absolute, under /pl/active/banich/studies/mindmem); (2) operations are maintain / suppress / breath (redirect internal) / track (redirect external), drawn green / red / blue / orange, breath and track in the slots of Clearvale's switch and clear; (3) the localizer has no neutral item class: 72 images (18 per valence x category), each shown once in each of 3 runs, and the WM tasks use the same 72 images; (4) subjects = the MindMem MVPA list. Events: the study's own events.tsv files have no image column, so this reads the ones examples/mindmem/scripts/make_events.py writes to /pl/active/banich/studies/mindmem/analysis/rsa/events. Confounds: examples/clearvale/scripts/make_confounds.py with --in-root / --out-root. ROI: aparc+aseg ventral visual labels as in the Clearvale run; the study's VVPS mask (/pl/active/banich/studies/mindmem/masks/mask_vvps_temporal_3mm.nii.gz) can replace it via mask_pattern. Steps: examples/mindmem/README.md.",
+  "notes": "MindMem version of examples/clearvale/configs/config-cv-kim2020-denoised.json: item-level template RSA after Kim et al. (2020), ventral visual ROI, motion confounds in the GLMs, first 10 volumes and FD > 0.9 mm volumes censored. Same analysis settings as Clearvale; what differs: (1) paths (absolute, under /pl/active/banich/studies/mindmem); (2) operations are maintain / suppress / breath (redirect internal) / track (redirect external), drawn green / red / blue / orange, breath and track in the slots of Clearvale's switch and clear; (3) the localizer has no neutral item class: 72 images (18 per valence x category), each shown once in each of 3 runs, and the WM tasks use the same 72 images; (4) subjects = the MindMem MVPA list. Events: the study's own events.tsv files have no image column, so this reads the ones examples/mindmem/scripts/make_events.py writes to /pl/active/banich/studies/mindmem/analysis/rsa_kim2020/events. Confounds: examples/clearvale/scripts/make_confounds.py with --in-root / --out-root. ROI: aparc+aseg ventral visual labels as in the Clearvale run; the study's VVPS mask (/pl/active/banich/studies/mindmem/masks/mask_vvps_temporal_3mm.nii.gz) can replace it via mask_pattern. Steps: examples/mindmem/README.md.",
   "event_extraction": {
-    "bids_root": "/pl/active/banich/studies/mindmem/analysis/rsa/events",
+    "bids_root": "/pl/active/banich/studies/mindmem/analysis/rsa_kim2020/events",
     "derivatives_root": "/pl/active/banich/studies/mindmem/analysis/bids-hcp",
     "bold_glob": "sub-{subject}/ses-{session}/func/sub-{subject}_ses-{session}_task-{task}_dir-*_run-{run}_space-MNI152NLin6Asym_desc-preproc_bold.nii.gz",
     "events_glob": "sub-*/ses-*/func/*_events.tsv",
-    "output_file": "/pl/active/banich/studies/mindmem/analysis/rsa/kim2020_denoised/master_spreadsheet.csv"
+    "output_file": "/pl/active/banich/studies/mindmem/analysis/rsa_kim2020/kim2020_denoised/master_spreadsheet.csv"
   },
   "events": {
     "hierarchy": [
@@ -19,7 +19,7 @@
   "pattern_estimation": {
     "confounds": {
       "source": "file",
-      "file_pattern": "/pl/active/banich/studies/mindmem/analysis/rsa/confounds/sub-{subject}/ses-{session}/func/sub-{subject}_ses-{session}_task-{task}_dir-*_run-{run}_desc-confoundsfd_timeseries.tsv",
+      "file_pattern": "/pl/active/banich/studies/mindmem/analysis/rsa_kim2020/confounds/sub-{subject}/ses-{session}/func/sub-{subject}_ses-{session}_task-{task}_dir-*_run-{run}_desc-confoundsfd_timeseries.tsv",
       "columns": [
         "trans_x",
         "trans_y",
@@ -283,7 +283,7 @@
     }
   },
   "pipeline": {
-    "output_dir": "/pl/active/banich/studies/mindmem/analysis/rsa/kim2020_denoised",
+    "output_dir": "/pl/active/banich/studies/mindmem/analysis/rsa_kim2020/kim2020_denoised",
     "subjects": [
       "4001",
       "4002",
