@@ -31,7 +31,7 @@ CONFIG=examples/mindmem/configs/config-mindmem-kim2020-denoised.json
 ls $STUDY/bids/sub-4001/ses-*/func/*_stim.csv
 ls $STUDY/analysis/bids-hcp/sub-4001/ses-*/func/*_space-MNI152NLin6Asym_desc-preproc_bold.nii.gz
 ls $STUDY/analysis/bids-hcp/sub-4001/ses-*/func/*_desc-confounds_timeseries.tsv
-ls $STUDY/analysis/bids-hcp/sub-4001/ses-*/MNINonLinear/aparc+aseg.nii.gz
+ls $STUDY/analysis/HCPPipe/sub-4001/ses-*/MNINonLinear/aparc+aseg.nii.gz
 ```
 
 **2. Events and confounds** (once):

@@ -47,7 +47,7 @@
   },
   "rois": {
     "vvs": {
-      "atlas_pattern": "/pl/active/banich/studies/mindmem/analysis/bids-hcp/sub-{subject}/ses-*/MNINonLinear/aparc+aseg.nii.gz",
+      "atlas_pattern": "/pl/active/banich/studies/mindmem/analysis/HCPPipe/sub-{subject}/ses-*/MNINonLinear/aparc+aseg.nii.gz",
       "labels": [
         1007,
         1009,
