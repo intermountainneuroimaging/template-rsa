@@ -129,3 +129,35 @@ def test_equal_trial_bootstrap_recovers_a_same_minus_different_effect():
     eff = summary[summary["component"] == "same - different"].set_index("op")
     assert eff.loc["x", "mean"] > 0.15 and eff.loc["x", "ci5"] > 0 and abs(eff.loc["y", "mean"]) < 0.05
     assert pairs.iloc[0]["p_boot"] < 0.05
+
+
+def _order_cfg(root):
+    return {"event_extraction": {"bids_root": str(root), "events_glob": "sub-*/ses-*/func/*_events.tsv"},
+            "events": {"hierarchy": ["category", "item"]},
+            "template_rsa": {"templates": {"events": {"column": "task", "match": "exact", "value": "loc"}}}}
+
+
+def _write_runs(root, sub, ses, runs):
+    d = root / f"sub-{sub}" / f"ses-{ses}" / "func"
+    d.mkdir(parents=True)
+    for k, seq in enumerate(runs, 1):
+        pd.DataFrame({"onset": range(len(seq)), "item": seq, "category": [s[0] for s in seq]}).to_csv(
+            d / f"sub-{sub}_ses-{ses}_task-loc_run-{k:02d}_events.tsv", sep="\t", index=False)
+
+
+def test_common_item_order_same_order_across_sessions(tmp_path):
+    from _interactive_notebooks.rsa_posthoc_common import common_item_order
+    _write_runs(tmp_path, "01", "A1", [["f2", "p1", "f1"], ["f1", "p1", "f2"]])
+    _write_runs(tmp_path, "02", "B1", [["f2", "p1", "f1"], ["f1", "p1", "f2"]])  # other session label, same order
+    items = pd.DataFrame({"item": ["f1", "f2", "p1"], "category": ["f", "f", "p"]})
+    order, note = common_item_order(_order_cfg(tmp_path), items)
+    assert order == ["f2", "f1", "p1"] and "same order" in note
+
+
+def test_common_item_order_falls_back_to_alphabetical(tmp_path):
+    from _interactive_notebooks.rsa_posthoc_common import common_item_order
+    _write_runs(tmp_path, "01", "A1", [["f2", "p1", "f1"], ["f1", "p1", "f2"]])
+    _write_runs(tmp_path, "02", "A1", [["f1", "p1", "f2"], ["f1", "p1", "f2"]])
+    items = pd.DataFrame({"item": ["f1", "f2", "p1"], "category": ["f", "f", "p"]})
+    order, note = common_item_order(_order_cfg(tmp_path), items)
+    assert order is None and "run 1" in note and "alphabetically" in note

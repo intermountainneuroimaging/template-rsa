@@ -24,7 +24,8 @@ examples/clearvale/
 │   ├── 02_methods_figures.ipynb            # methods figures for the report (sub-090)
 │   ├── 03_download_all_stim.ipynb          # every session's PsychoPy files
 │   ├── 04_run_lengths_from_flywheel.ipynb  # volumes per run from the DICOM metadata -> sourcedata/run_lengths.csv
-│   └── 05_wm_operations_posthoc.ipynb      # WM statistics on the group raw tables (removal, valence, fidelity, N+1)
+│   ├── 05_wm_operations_posthoc.ipynb      # WM statistics on the group raw tables (removal, valence, fidelity, N+1)
+│   └── 06_rsa_summary_figures.ipynb        # Kim et al. 2020-style summary figures and tables, saved as one PDF
 └── analysis_deviations.md           # data deviations and how they are handled (for the report)
 ```
 
@@ -102,6 +103,7 @@ common report (`out/kim2020_denoised/group/rsa_report.pdf`; per subject with
      `pipeline.output_dir`.
    - `SUBJECTS` (`RSA_SUBJECTS`): the inclusion list, as a list, a comma-separated string or a text file
      with one subject per line (`#` comments allowed). `None` keeps every subject in the tables.
+   - `BASELINE_MODE` (`RSA_BASELINE_MODE`): `none` (default, raw similarity), `subject` or `group`.
    - `CONFIG_PATH` (`RSA_CONFIG`), the ROI, the target-set names, and the timing in seconds.
 
    It writes `stats_and_figures.pdf`, one CSV per table and `run_settings.json` (with the subjects
@@ -112,6 +114,48 @@ common report (`out/kim2020_denoised/group/rsa_report.pdf`; per subject with
    - switch-target tracking, once the config scores `switch_category` / `switch_item` extra sets
    - encoding fidelity
    - trial N+1 proactive interference
+   - the group template validation matrix (item instance × item instance, mean over subjects). Items are
+     in presentation order when every included subject saw the localizer in the same order (checked from
+     the events.tsv files); otherwise alphabetical within category > subcategory, with a note saying which
+     runs and subjects differ. In Clearvale 15 of the 68 subjects differ (run 1, and run 3 for sub-065),
+     so it is alphabetical.
+
+## Summary figures (notebook 06)
+
+`notebooks/06_rsa_summary_figures.ipynb` makes the figures and tables used to compare with Kim et al. (2020), saving
+them to `<RESULTS_DIR>/posthoc/clearvale_summary_figures/` as one PDF (`rsa_summary_figures.pdf`), a PNG per figure and
+a CSV per table:
+1. localizer validation matrix, all subjects, alphabetical
+2. the same matrix for the subjects with an identical localizer order (checked from the events.tsv files),
+   alphabetical vs. presentation order; needs the per-subject `sub-*/templates/*_validation-pairs.csv` files
+   (`PAIRS_DIR` / `RSA_PAIRS_DIR`), otherwise skipped
+3. and 4. encoding fidelity (target / related / others) in nine groups (all, faces, places × all, negative,
+   positive), with a Tukey–Kramer table
+5. WM target-similarity timecourses by operation: raw, and baseline-corrected on the last 3 view TRs (each
+   operation's curve gets its own baseline)
+6. each operation minus maintain, raw and baseline-corrected, with FDR-corrected window tests under each panel
+7. positive vs. negative trials for each category × operation, baseline-corrected and raw, with FDR-corrected
+   window tests; 7c: positive vs. negative for each operation minus maintain, one figure each for all trials,
+   faces and places (baseline-corrected and raw)
+8. trial N+1 encoding fidelity (same vs. different category bars) by the operation on trial N, with a table of every
+   comparison
+9. WM encoding as an image × template matrix: group heat maps and the rank of each image's own template within its
+   category (raw and template-centred). Needs `group/fidelity/encoding_matrix/` from the HPC encoding-matrix step;
+   skipped without it
+10. same-category N+1 trials across the operation on trial N: the nine-group violins with no covariate and with a
+    random picture intercept, each also as maintain − operation
+11. picture quality behind the N+1 comparisons: which localizer-ranked pictures are in each pool. Needs `PAIRS_DIR`
+12. N+1 time courses, same vs. different by the operation on trial N, without and with a pooled baseline
+
+Sections 10–12 come from `_interactive_notebooks/rsa_nplus1.py`. The localizer rank of a picture is its group-mean
+localizer score (similarity between its own localizer showings) ranked within faces or places, 1–36.
+
+Sections 5–7 use seven 1.38 s windows from the operation cue to the end of the plotted trial (2.76–12.42 s), and the
+time-series plots end there; section 12 uses six 1.38 s windows from N+1 onset (its table adds the 4.6–7.36 s encoding window).
+The data's "item" category (neutral objects) is labelled "objects" in the figures.
+
+Settings (environment variables in brackets): `RESULTS_DIR` (`RSA_RESULTS_DIR`), `PAIRS_DIR` (`RSA_PAIRS_DIR`),
+`SUBJECTS` (`RSA_SUBJECTS`), `OUTPUT_DIR` (`RSA_FIGURES_OUT`), `ENCODING_MATRIX_DIR` (`RSA_ENCODING_MATRIX_DIR`).
 
 ## Open decisions
 
