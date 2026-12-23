@@ -588,7 +588,7 @@ def report_prefix(config_path: str, roi: str, level: str, project: str) -> str:
     (the variant is the config file name without 'config-' and a leading study abbreviation)."""
     stem = os.path.splitext(os.path.basename(config_path))[0].removeprefix("config-").removeprefix("config_")
     parts = stem.split("-")
-    variant = "-".join(parts[1:]) if len(parts) > 1 and len(parts[0]) <= 3 else stem
+    variant = "-".join(parts[1:]) if len(parts) > 1 and (len(parts[0]) <= 3 or parts[0] == project) else stem
     return f"{project}_template-rsa_{roi}_{level}-level_{variant}"
 
 
@@ -614,6 +614,19 @@ DROP_REASONS = {"before_first_trial": "not scored: before the first trial's view
                 "between_windows": "not scored: in no trial's window"}
 
 
+def _with_fixation(events: pd.DataFrame, min_gap: float = 1.0) -> pd.DataFrame:
+    """The events with a trial_fixation row in every gap of at least min_gap s after an event, for events.tsv files that
+    only list the view and operation screens (without it a TR after the operation screen would keep its label).
+    Events that already have fixation rows are returned unchanged."""
+    if events["trial_type"].astype(str).str.contains("fixation", case=False).any():
+        return events
+    e = events.sort_values(["subject", "run_id", "onset"])
+    end = e["onset"] + e["duration"]
+    gap = e.groupby(["subject", "run_id"])["onset"].shift(-1) - end
+    fix = e[gap >= min_gap].assign(onset=end, duration=gap, trial_type="trial_fixation")
+    return pd.concat([events, fix], ignore_index=True)
+
+
 def _run_lengths(path, events: pd.DataFrame, tr: float) -> pd.DataFrame:
     """Volumes per run (subject, session, task, run): run_lengths.csv where it has the run, else the end of the run's
     last event / TR."""
@@ -635,7 +648,7 @@ def decoding_timecourse_table(cfg: dict, tc: pd.DataFrame, baseline_trs, baselin
     """The mvpa decoding spreadsheet for the WM timecourse.
     Scored rows (drop = False): one row per view trial x TR from view onset (window_index), evidence_target = Fisher z
     similarity to the image's own template; trial_index, object, operation, valence and stimulus are the scored trial's.
-    baseline_target is the subject x baseline_group_by mean over TRs baseline_trs (inclusive) across trials;
+    baseline_target is the subject x baseline_group_by mean over TR offsets baseline_trs (inclusive, view onset = 0; (3, 5) = TRs 4-6) across trials;
     corrected = evidence - baseline. A TR in two trials' windows appears once per trial.
     include_unscored: also every other TR of each WM run (drop = True, reason in drop_reason; with a drop column on
     every row): the baseline fixation before the first view and
@@ -647,8 +660,11 @@ def decoding_timecourse_table(cfg: dict, tc: pd.DataFrame, baseline_trs, baselin
     d = tc[tc["comparison"] == "target"].sort_values(["subject", "run_id", "event_index", "tr_offset"]).reset_index(drop=True)
     tr = float(d["tr"].iloc[0])
     out = _event_columns(cfg, d)
-    events = read_events(cfg["event_extraction"]["bids_root"], set(d["subject"].astype(str)))
+    logged = read_events(cfg["event_extraction"]["bids_root"], set(d["subject"].astype(str)))
+    events = _with_fixation(logged)
     out["trial_type"] = onscreen(events, d, tr)["trial_type"].values
+    if len(events) > len(logged):        # no logged fixation: a scored window past the run's last screen is fixation too
+        out["trial_type"] = out["trial_type"].fillna("trial_fixation")
     out["window_index"] = d["tr_offset"].values
     out["volume_of_interest"], out["evidence_target"] = d["volume"].values, d["z"].values
     keys = ["subject", *baseline_group_by]
@@ -751,6 +767,49 @@ def subject_template_validation(pairs_dir: str, subjects, roi: str, level: str, 
     return pd.DataFrame(rows)
 
 
+def operation_onset(cfg: dict, subjects) -> float:
+    """Median time from a WM view's onset to its operation cue's onset (s), from the events.tsv files."""
+    from utils.export_mvpa_layout import read_events
+    e = read_events(cfg["event_extraction"]["bids_root"], set(subjects))
+    e = e[e["task"].str.startswith("WM") & e["trial"].notna()]
+    view = e["trial_type"].str.startswith("view_")
+    keys = ["subject", "run_id", "trial"]
+    cue = e[~view & e["operation"].notna()].groupby(keys)["onset"].min()
+    return float((cue - e[view].groupby(keys)["onset"].min()).median())
+
+
+def group_validation_without_pairs(results_dir: str, roi: str, level: str, items: pd.DataFrame, groups=None):
+    """(by_subject, group_mean) template validation when the per-subject validation pairs are missing: per subject only
+    "All trials" (the pipeline's template-validation table); per image group the mean of the group validation matrix,
+    without a SEM (the same item-instance averages as subject_template_validation, on group-mean cells)."""
+    groups = groups or VALIDATION_GROUPS
+    tdir = os.path.join(results_dir, "group", "templates")
+    v = pd.read_csv(os.path.join(tdir, f"roi-{roi}_template-validation.csv"), dtype={"subject": str})
+    v = v[(v["method"] == "kim2020") & (v["level"] == level)]
+    wide = v.pivot_table(index="subject", columns="comparison", values="z")
+    by = pd.DataFrame({"subject": wide.index, "group": "All trials", "method": "kim2020", "level": level,
+                       "n_images": len(items), "n_item_instances": v.groupby("subject")["n_item_instances"].first().reindex(wide.index).values,
+                       **{k: wide[c].values for k, c in VALIDATION_SETS.items()}})
+    m = pd.read_csv(os.path.join(tdir, f"roi-{roi}_validation-matrix.csv"), dtype={"row_item": str, "col_item": str, "fold": str})
+    m = m[(m["method"] == "kim2020") & (m["level"] == level) & (m["fold"] == "all")]
+    info = items.set_index("item")[["category", "subcategory"]].copy()
+    info["valence"] = info["subcategory"].astype(str).str.split("_").str[0]
+    rc, cc = info["category"].reindex(m["row_item"]).to_numpy(), info["category"].reindex(m["col_item"]).to_numpy()
+    comp = np.where(m["row_item"].to_numpy() == m["col_item"].to_numpy(), "target", np.where(rc == cc, "related", "others"))
+    unit = m.assign(comparison=comp).groupby(["row_item", "row_item_instance", "comparison"])["z"].mean().unstack().join(info, on="row_item")
+    rows, whole = [], validation_group_mean(by)
+    for name, filt in groups:
+        u = unit
+        for col, val in filt.items():
+            u = u[u[col] == val]
+        if name == "All trials":
+            rows.append(whole)
+        elif len(u):
+            rows.append(pd.DataFrame([{"group": name, "comparison": k, "mean": float(u[k].mean()), "sem": np.nan,
+                                       "n_subjects": len(by)} for k in VALIDATION_SETS]))
+    return by, pd.concat(rows, ignore_index=True)
+
+
 def validation_group_mean(by_subject: pd.DataFrame) -> pd.DataFrame:
     """Mean, SEM and n over subjects of target / related / others in each image group."""
     long = by_subject.melt(id_vars=["subject", "group"], value_vars=list(VALIDATION_SETS), var_name="comparison", value_name="z")
@@ -783,7 +842,8 @@ def _git_last_commit(path: str):
 def build_reports(reports_dir: str, prefix: str, cfg: dict, config_path: str, results_dir: str, analysis_dir: str,
                   timecourse: pd.DataFrame = None, fidelity: pd.DataFrame = None, subjects=None, pairs_dir: str = None,
                   roi: str = "vvs", level: str = "item", baseline_trs=(3, 5), baseline_group_by=("operation",),
-                  validation_groups=None, run_lengths: str = None, include_unscored_trs: bool = False, settings: dict = None, notebook: str = None) -> list:
+                  validation_groups=None, run_lengths: str = None, include_unscored_trs: bool = False, settings: dict = None, notebook: str = None,
+                  notes=None) -> list:
     """Collect one analysis into a single shareable folder (existing files are replaced), named like the
     mvpa-decoding reports/ folder (results_layout.build_reports in mvpa_banich):
 
@@ -792,14 +852,15 @@ def build_reports(reports_dir: str, prefix: str, cfg: dict, config_path: str, re
       <prefix>_encoding-fidelity.csv                                     one row per WM view trial, every template set
       <prefix>_template-validation_by-subject.csv                        target / related / others per subject x image group
       <prefix>_template-validation_group-mean.csv                        mean / SEM / n over subjects per image group
-      <prefix>_stats_<table>.csv, <prefix>_table_<table>.csv             the notebook's tables (analysis_dir)
-      <prefix>_figures-and-statistics.pdf                                the notebook's figures PDF (analysis_dir)
-      <prefix>_analysis-settings.json                                    the notebook settings
-      <prefix>_group-report-from-HPC.pdf, <prefix>_config-used-on-HPC.json, README_reports.md
+      stats/<prefix>_stats_<table>.csv, _table_<table>.csv               the notebook's tables (analysis_dir)
+      figures/<prefix>_figures-and-statistics.pdf                         the notebook's figures PDF (analysis_dir)
+      configs/<prefix>_analysis-settings.json                            the notebook settings
+      figures/<prefix>_group-report-from-HPC.pdf, configs/<prefix>_config-used-on-HPC.json, README_reports.md
     Returns [(file name, what it is)]."""
-    os.makedirs(reports_dir, exist_ok=True)
+    for sub in ("", "configs", "figures", "stats"):
+        os.makedirs(os.path.join(reports_dir, sub), exist_ok=True)
     written = []
-    bl = f"baseline-TR{baseline_trs[0]}-{baseline_trs[1]}_per-{'-'.join(baseline_group_by)}"
+    bl = f"baseline-TR{baseline_trs[0] + 1}-{baseline_trs[1] + 1}_per-{'-'.join(baseline_group_by)}"
 
     def put(name, what, source=None, frame=None, made_from=None):
         dst = os.path.join(reports_dir, name)
@@ -838,33 +899,45 @@ def build_reports(reports_dir: str, prefix: str, cfg: dict, config_path: str, re
                 "categories (others)", frame=val, made_from="subjects/sub-*/templates validation pairs")
             put(f"{prefix}_template-validation_group-mean.csv",
                 "the same, mean / SEM / n over participants per image group", frame=validation_group_mean(val))
+    neutral = os.path.isfile(ipath) and "item" in set(pd.read_csv(ipath)["category"])
+    if not (pairs_dir and os.path.isdir(pairs_dir)) and os.path.isfile(vpath) and os.path.isfile(ipath):
+        by, means = group_validation_without_pairs(results_dir, roi, level, pd.read_csv(ipath), validation_groups)
+        put(f"{prefix}_template-validation_by-subject.csv",
+            "localizer template validation (kim2020), one row per participant, all trials only: Fisher z with the same image's "
+            "other presentations (target), the other images of its category (related) and the other categories (others)",
+            frame=by, made_from="group/templates template-validation")
+        put(f"{prefix}_template-validation_group-mean.csv",
+            "the same per image group: mean over participants (SEM for all trials only)", frame=means,
+            made_from="group/templates validation-matrix")
     if analysis_dir and os.path.isdir(analysis_dir):
         for name in sorted(os.listdir(analysis_dir)):
             stem, ext = os.path.splitext(name)
             src = os.path.join(analysis_dir, name)
             if ext == ".pdf":
-                put(f"{prefix}_figures-and-statistics.pdf", "all figures and tables of the notebook, in order", source=src)
+                put(f"figures/{prefix}_figures-and-statistics.pdf", "all figures and tables of the notebook, in order", source=src)
             elif ext == ".csv":
                 kind = "stats" if stem.endswith("_stats") or "stats" in stem.split("_") else "table"
-                put(f"{prefix}_{kind}_{stem.replace('_', '-')}.csv",
+                put(f"stats/{prefix}_{kind}_{stem.replace('_', '-')}.csv",
                     f"{'statistics' if kind == 'stats' else 'summary'} table: {stem} (numbered as in the figures PDF)", source=src)
     s = dict(settings or {})
-    s.update({"roi": roi, "level": level, "baseline_trs_inclusive": list(baseline_trs),
+    s.update({"roi": roi, "level": level, "baseline_trs_first_is_1": [t + 1 for t in baseline_trs],
+              "baseline_window_index_first_is_0": list(baseline_trs),
               "baseline_group_by": ["subject", *baseline_group_by], "n_subjects": len(subjects) if subjects is not None else None,
               "results_dir": os.path.normpath(results_dir), "written": pd.Timestamp.now().isoformat(timespec="seconds")})
-    dst = os.path.join(reports_dir, f"{prefix}_analysis-settings.json")
+    dst = os.path.join(reports_dir, "configs", f"{prefix}_analysis-settings.json")
     with open(dst, "w") as f:
         json.dump(s, f, indent=1, default=str)
-    written.append((os.path.basename(dst), "the settings the notebook was run with", "computed in the notebook"))
-    put(f"{prefix}_group-report-from-HPC.pdf",
+    written.append((os.path.relpath(dst, reports_dir), "the settings the notebook was run with", "computed in the notebook"))
+    put(f"figures/{prefix}_group-report-from-HPC.pdf",
         "the report the group stage wrote on the HPC (workflow, validation matrices, time courses)",
         source=os.path.join(results_dir, "group", "rsa_report.pdf"))
-    put(f"{prefix}_config-used-on-HPC.json", "the pipeline config (events, ROI, templates, validation, target sets)",
+    put(f"configs/{prefix}_config-used-on-HPC.json", "the pipeline config (events, ROI, templates, validation, target sets)",
         source=config_path)
 
     lines = [f"# {prefix}", "", f"Written by rsa_posthoc_common.build_reports on {pd.Timestamp.now().date()} from the run "
              f"folder `{os.path.normpath(results_dir)}`" + (f" by `{notebook}`" if notebook else "") + ".", "",
-             f"Baseline for the corrected decoding columns: TRs {baseline_trs[0]}-{baseline_trs[1]} from view onset "
+             f"Baseline for the corrected decoding columns: TRs {baseline_trs[0] + 1}-{baseline_trs[1] + 1}, counting the view-onset TR as TR 1 "
+             f"(`window_index` {baseline_trs[0]}-{baseline_trs[1]}, which counts from 0) "
              f"(inclusive), averaged per subject x {' x '.join(baseline_group_by)} across trials.", "",
              "## Files", "", "| file | what it is | made from |", "|---|---|---|"]
     lines += [f"| `{n}` | {w} | {m} |" for n, w, m in written]
@@ -882,17 +955,21 @@ def build_reports(reports_dir: str, prefix: str, cfg: dict, config_path: str, re
               + " `trial_type` is the event on screen at each TR (view, operation cue, fixation, the next trial's view); "
               "`trial_index`, `object`, `operation`, `valence` and `stimulus` are the scored trial's.",
               "- In place of the model accuracy file, the template validation files give the kim2020 localizer "
-              "validation (Fisher z) per participant and image group. The localizer also shows neutral objects: they "
-              "count in All trials and have their own group, and are absent from the valence groups.",
-              "- There are no feature-selection columns: each category has its own localizer mask.", "",
-              "## Provenance", ""]
+              "validation (Fisher z) per participant and image group." + (" The localizer also shows neutral objects: they "
+              "count in All trials and have their own group, and are absent from the valence groups." if neutral else
+              " The localizer shows only faces and places, so others = the other category."),
+              "- There are no feature-selection columns: each category has its own localizer mask.", ""]
+    if notes:
+        lines += ["## Notes on this run", ""] + [f"- {n}" for n in notes] + [""]
+    lines += ["## Provenance", ""]
     if os.path.isfile(config_path):
         last, dirty = _git_last_commit(config_path)
-        lines += [f"- Config: `{prefix}_config-used-on-HPC.json`, md5 `{_md5(config_path)}`, copied from "
+        lines += [f"- Config: `configs/{prefix}_config-used-on-HPC.json`, md5 `{_md5(config_path)}`, copied from "
                   f"`{os.path.relpath(config_path)}`" + (f", last committed {last}" if last else "")
                   + ("; that file has uncommitted changes" if dirty else "") + "."]
     lines += ["- The spreadsheets are computed from the group raw score tables in `group/fidelity/raw/` and the "
-              "per-subject validation pairs, unchanged.", ""]
+              + ("per-subject validation pairs" if pairs_dir and os.path.isdir(pairs_dir) else "group template tables")
+              + ", unchanged.", ""]
     with open(os.path.join(reports_dir, "README_reports.md"), "w") as f:
         f.write("\n".join(lines))
     written.append(("README_reports.md", "this file", ""))

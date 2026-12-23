@@ -43,6 +43,16 @@ VALS = ["negative", "positive"]
 COL = {"maintain": "#1B9E77", "clear": "#F26B38", "switch": "#2E6DB4", "suppress": "#E31A1C"}
 DARK = {"maintain": "#0F5F48", "clear": "#B5441A", "switch": "#1D4880", "suppress": "#9E1214"}
 KEY = ["subject", "run_id", "event_index"]
+
+
+def set_operations(ops, colors, dark):
+    """The study's four operations (maintain first), their line colors and darker versions, for every function here."""
+    global OPS, COL, DARK
+    if len(ops) != 4 or ops[0] != "maintain":
+        raise ValueError(f"expected four operations, maintain first (got {ops})")
+    OPS, COL, DARK = list(ops), dict(colors), dict(dark)
+
+
 ENC = (4.6, 7.36)                                   # N+1 encoding window (s from N+1 onset)
 BINS = [(b, b + 2) for b in range(1, 17, 3)]        # six 1.38 s windows, TR offsets 1-3 ... 16-18
 VCOL = {"positive": "#8A6D00", "negative": "#5B3A8C"}
@@ -91,6 +101,13 @@ def localizer_scores(pairs_dir, subjects, roi):
             d = d[d["fold"] == "all"]
         out[s] = d.groupby("row_item")["z"].mean()
     return pd.DataFrame(out)
+
+
+def localizer_scores_group(cells):
+    """The group-mean localizer score per picture, from the group validation matrix (kim2020 cells): one column, "group".
+    For runs without the per-subject validation pairs."""
+    d = cells[(cells["method"] == "kim2020") & (cells["fold"] == "all") & (cells["row_item"] == cells["col_item"])]
+    return d.dropna(subset=["z"]).groupby("row_item")["z"].mean().rename("group").to_frame()
 
 
 def picture_ranks(own, trials):
@@ -241,9 +258,15 @@ def violin_grid(D, scopes, title, subtitle, ylabel, diff=False):
 # ---------------------------------------------------------------- section 11: picture quality
 def pool_ranks(trials, own, ranks, groups):
     """Per group x operation on trial N: localizer score (per subject, paired t) and mean rank of the same and different
-    pictures, the rank score (same - different) and the encoding gap (same - different, subject means)."""
-    loc = own.stack().rename("loc").rename_axis(["stimulus", "subject"]).reset_index()
-    t = trials.dropna(subset=["z"]).merge(loc, on=["subject", "stimulus"], how="left")
+    pictures, the rank score (same - different) and the encoding gap (same - different, subject means).
+    own with group means only (localizer_scores_group): loc_p is blank."""
+    group_only = list(own.columns) == ["group"]
+    t = trials.dropna(subset=["z"])
+    if group_only:
+        t = t.assign(loc=t["stimulus"].map(own["group"]))
+    else:
+        loc = own.stack().rename("loc").rename_axis(["stimulus", "subject"]).reset_index()
+        t = t.merge(loc, on=["subject", "stimulus"], how="left")
     t = t.merge(ranks[["stimulus", "rank"]], on="stimulus")
     one = _trial_list(trials).merge(ranks[["stimulus", "rank"]], on="stimulus")
     rows = []
@@ -257,7 +280,7 @@ def pool_ranks(trials, own, ranks, groups):
             rows.append({"group": name, "operation": op, "enc_same_minus_different": gap.mean(),
                          "enc_p": stats.ttest_1samp(gap, 0).pvalue, "loc_same": L["same"].mean(),
                          "loc_different": L["different"].mean(), "loc_gap": (L["same"] - L["different"]).mean(),
-                         "loc_p": stats.ttest_rel(L["same"], L["different"]).pvalue,
+                         "loc_p": np.nan if group_only else stats.ttest_rel(L["same"], L["different"]).pvalue,
                          "rank_same": rk["rank"].mean()["same"], "rank_different": rk["rank"].mean()["different"],
                          "n_trials_same": rk.size()["same"], "n_trials_different": rk.size()["different"],
                          "n_pictures_same": rk["stimulus"].nunique()["same"],
@@ -329,7 +352,7 @@ NP1_GROUPS = [("All faces", "face", None), ("Positive faces", "face", "positive"
 def nplus1_timecourses(tc, mode="none"):
     """N+1 similarity to its own template from N+1 onset (TR offsets 0-19), same vs. different, by operation on trial N,
     for the six category (x valence) groups; subject means, not image-adjusted. mode "pooled": minus one value per
-    subject and group, the mean over TR offsets 3-5 of all its trials. Strips: paired t per 1.38 s window, FDR over the
+    subject and group, the mean over TRs 4-6 (first TR = 1; tr_offset 3-5) of all its trials. Strips: paired t per 1.38 s window, FDR over the
     panel's 6 windows; the stats also hold the encoding window (TR 10-15). Returns (figure, stats)."""
     x0 = tc[(tc["comparison"] == "target") & tc["operation"].isin(OPS)]
     tr = float(x0["tr"].median())

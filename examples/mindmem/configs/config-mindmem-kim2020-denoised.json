@@ -165,25 +165,25 @@
               "column": "operation",
               "match": "exact",
               "value": "maintain",
-              "color": "green"
+              "color": "#008000"
             },
             "suppress": {
               "column": "operation",
               "match": "exact",
               "value": "suppress",
-              "color": "red"
+              "color": "#FF0000"
             },
             "breath": {
               "column": "operation",
               "match": "exact",
               "value": "breath",
-              "color": "blue"
+              "color": "#B58AE0"
             },
             "track": {
               "column": "operation",
               "match": "exact",
               "value": "track",
-              "color": "orange"
+              "color": "#4A2C12"
             }
           }
         },
@@ -257,25 +257,25 @@
               "column": "operation",
               "match": "exact",
               "value": "maintain",
-              "color": "green"
+              "color": "#008000"
             },
             "suppress": {
               "column": "operation",
               "match": "exact",
               "value": "suppress",
-              "color": "red"
+              "color": "#FF0000"
             },
             "breath": {
               "column": "operation",
               "match": "exact",
               "value": "breath",
-              "color": "blue"
+              "color": "#B58AE0"
             },
             "track": {
               "column": "operation",
               "match": "exact",
               "value": "track",
-              "color": "orange"
+              "color": "#4A2C12"
             }
           }
         }
